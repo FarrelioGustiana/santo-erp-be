@@ -1,5 +1,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsUUID } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import type { SimpleResponse } from '../../common/common.contract.js';
 import {
   DefaultFindAllRequest,
   PaginationResponse,
@@ -32,6 +44,27 @@ export abstract class ProductsApiContract {
     params: ProductFindOneRequest,
     user: AuthUser,
   ): Promise<ProductResponse>;
+  abstract create(
+    params: ProductCreateRequest,
+    user: AuthUser,
+  ): Promise<ProductResponse>;
+  abstract update(
+    path: ProductFindOneRequest,
+    params: ProductUpdateRequest,
+    user: AuthUser,
+  ): Promise<ProductResponse>;
+  abstract archive(
+    path: ProductFindOneRequest,
+    user: AuthUser,
+  ): Promise<ProductResponse>;
+  abstract restore(
+    path: ProductFindOneRequest,
+    user: AuthUser,
+  ): Promise<ProductResponse>;
+  abstract delete(
+    path: ProductFindOneRequest,
+    user: AuthUser,
+  ): Promise<SimpleResponse>;
 }
 
 export class ProductSummaryRequest {
@@ -147,3 +180,96 @@ export class ProductSummaryResponse {
   })
   readonly lowStock: number;
 }
+
+/** numeric(12,2): at most 9,999,999,999.99, two decimals. */
+const MAX_PRICE = 9_999_999_999.99;
+const MAX_QUANTITY = 2_147_483_647;
+const PRICE = { allowNaN: false, allowInfinity: false, maxDecimalPlaces: 2 };
+
+/**
+ * Same fields as `create_product`. The database still checks everything (name length after
+ * trimming, prices, image paths) and the price rights: setting a non-zero cost needs
+ * `products.manage_cost`, non-zero sell prices need `products.manage_sell_price` (403 otherwise).
+ */
+export class ProductCreateRequest {
+  @ApiProperty({ example: 'Kampas Rem Depan', maxLength: 160 })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(160)
+  readonly name: string;
+
+  @ApiPropertyOptional({ example: 'A-3', maxLength: 40, description: 'Stored upper-case.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  readonly rackNumber?: string;
+
+  @ApiPropertyOptional({
+    description: 'Storage path `<userId>/display/<file>.jpg` from the upload step (not built yet).',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  readonly imagePath?: string;
+
+  @ApiPropertyOptional({ description: 'Storage path of the original image.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  readonly originalImagePath?: string;
+
+  @ApiPropertyOptional({
+    example: 15000,
+    default: 0,
+    description: 'Cost price. On update, leave it out to keep the stored value.',
+  })
+  @IsOptional()
+  @IsNumber(PRICE)
+  @Min(0)
+  @Max(MAX_PRICE)
+  readonly buyPrice?: number;
+
+  @ApiProperty({ example: 20000 })
+  @IsNumber(PRICE)
+  @Min(0)
+  @Max(MAX_PRICE)
+  readonly sellPrice: number;
+
+  @ApiProperty({ example: 18000 })
+  @IsNumber(PRICE)
+  @Min(0)
+  @Max(MAX_PRICE)
+  readonly workshopPrice: number;
+
+  @ApiProperty({ example: 17000 })
+  @IsNumber(PRICE)
+  @Min(0)
+  @Max(MAX_PRICE)
+  readonly wholesalePrice: number;
+
+  @ApiProperty({ example: 10, minimum: 1 })
+  @IsInt()
+  @Min(1)
+  @Max(MAX_QUANTITY)
+  readonly wholesaleMinimumQuantity: number;
+
+  @ApiProperty({
+    example: 12,
+    minimum: 0,
+    description: 'A change is recorded as a stock movement.',
+  })
+  @IsInt()
+  @Min(0)
+  @Max(MAX_QUANTITY)
+  readonly stock: number;
+
+  @ApiProperty({ example: 3, minimum: 0 })
+  @IsInt()
+  @Min(0)
+  @Max(MAX_QUANTITY)
+  readonly minimumStock: number;
+}
+
+/** A full replacement, like `update_product`; `buyPrice` may be left out to keep it. */
+export class ProductUpdateRequest extends ProductCreateRequest {}
+

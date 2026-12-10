@@ -1,25 +1,98 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { InjectConnection } from '@nestjs/sequelize';
-import { QueryTypes } from 'sequelize';
+import { QueryTypes, type Transaction } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
 import { DEFAULT_LIMIT } from '../../common/common.contract.js';
 import { escapeLike, paginate, searchTokens } from '../../common/pagination.js';
+import {
+  rethrowSqlError,
+  runAsUser,
+  type SqlErrorRule,
+} from '../../common/sqlFunction.js';
 import type { AuthUser } from '../auth/auth.contract.js';
 import { PERMISSION } from '../auth/permission.constant.js';
 import { hasPermission } from '../auth/permission.policy.js';
 import type {
+  ProductCreateRequest,
   ProductFindAllRequest,
   ProductFindAllResponse,
   ProductResponse,
   ProductSort,
   ProductStatus,
   ProductSummaryResponse,
+  ProductUpdateRequest,
 } from './products.contract.js';
 import {
   productColumns,
   type ProductRow,
   toProduct,
 } from './products.entity.js';
+
+/**
+ * How the product functions' `raise exception` messages (Indonesian, shown to users as they are)
+ * become HTTP errors. First match wins; unmatched errors become a logged 500.
+ */
+const WRITE_ERRORS: SqlErrorRule[] = [
+  {
+    messageStartsWith: 'Pengguna tidak memiliki akses',
+    toException: (message) =>
+      new ForbiddenException({ code: 'forbidden', message }),
+  },
+  {
+    messageStartsWith: 'Barang tidak ditemukan',
+    toException: (message) =>
+      new NotFoundException({ code: 'product_not_found', message }),
+  },
+  {
+    messageStartsWith: 'Arsipkan barang terlebih dahulu',
+    toException: (message) =>
+      new ConflictException({ code: 'product_not_archived', message }),
+  },
+  {
+    messageStartsWith: 'Barang yang sudah dipakai transaksi',
+    toException: (message) =>
+      new ConflictException({ code: 'product_in_use', message }),
+  },
+  {
+    // products_normalized_name_unique_idx: one active product per name.
+    sqlState: '23505',
+    messageIncludes: 'products_normalized_name_unique_idx',
+    toException: () =>
+      new ConflictException({
+        code: 'product_name_taken',
+        message: 'Nama barang sudah dipakai barang aktif lain',
+      }),
+  },
+  // The input checks of create_product / update_product. Any other `raise exception` is unexpected
+  // and stays a logged 500 instead of being shown to the client.
+  ...[
+    'Nama barang',
+    'Nomer rak',
+    'Foto barang',
+    'Foto asli barang',
+    'Harga barang',
+    'Jumlah minimal grosir',
+    'Jumlah stok',
+  ].map(
+    (prefix): SqlErrorRule => ({
+      sqlState: 'P0001',
+      messageStartsWith: prefix,
+      toException: (message) =>
+        new UnprocessableEntityException({
+          code: 'validation_error',
+          message,
+          errors: [],
+        }),
+    }),
+  ),
+];
 
 /** Every order ends with `id` so pages never overlap or skip rows that tie. */
 const ORDER_BY: Record<ProductSort, string> = {
@@ -32,6 +105,8 @@ const ORDER_BY: Record<ProductSort, string> = {
 
 @Injectable()
 export class ProductsService {
+  private readonly logger = new Logger(ProductsService.name);
+
   constructor(@InjectConnection() private readonly sequelize: Sequelize) {}
 
   /** The catalog list (old `product_catalog` view + ProductCatalog.jsx filters), one page. */
@@ -113,6 +188,161 @@ export class ProductsService {
     }
     return toProduct(rows[0]);
   }
+
+  /** `create_product`: also records the opening stock as a stock movement. */
+  async create(
+    params: ProductCreateRequest,
+    user: AuthUser,
+  ): Promise<ProductResponse> {
+    const productId = await this.write(user, async (transaction) => {
+      const rows = await this.sequelize.query<{ id: string }>(
+        `select public.create_product(
+           p_name => :name,
+           p_image_path => cast(:imagePath as text),
+           p_original_image_path => cast(:originalImagePath as text),
+           p_rack_number => cast(:rackNumber as text),
+           p_buy_price => cast(:buyPrice as numeric),
+           p_sell_price => cast(:sellPrice as numeric),
+           p_workshop_price => cast(:workshopPrice as numeric),
+           p_wholesale_price => cast(:wholesalePrice as numeric),
+           p_wholesale_minimum_quantity => cast(:wholesaleMinimumQuantity as integer),
+           p_stock => cast(:stock as integer),
+           p_minimum_stock => cast(:minimumStock as integer)
+         ) as id`,
+        {
+          type: QueryTypes.SELECT,
+          transaction,
+          replacements: writeReplacements(params, params.buyPrice ?? 0),
+        },
+      );
+      return rows[0].id;
+    });
+
+    this.logger.log('Product created', { productId, userId: user.id });
+    return this.findOne(productId, user);
+  }
+
+  /**
+   * `update_product`: replaces every field; a stock change is recorded as an adjustment.
+   * A left-out `buyPrice` keeps the stored one, so staff who cannot see costs can still edit.
+   */
+  async update(
+    productId: string,
+    params: ProductUpdateRequest,
+    user: AuthUser,
+  ): Promise<ProductResponse> {
+    await this.write(user, async (transaction) => {
+      const buyPrice =
+        params.buyPrice ?? (await this.storedBuyPrice(productId, transaction));
+      await this.sequelize.query(
+        `select public.update_product(
+           p_product_id => cast(:productId as uuid),
+           p_name => :name,
+           p_image_path => cast(:imagePath as text),
+           p_original_image_path => cast(:originalImagePath as text),
+           p_rack_number => cast(:rackNumber as text),
+           p_buy_price => cast(:buyPrice as numeric),
+           p_sell_price => cast(:sellPrice as numeric),
+           p_workshop_price => cast(:workshopPrice as numeric),
+           p_wholesale_price => cast(:wholesalePrice as numeric),
+           p_wholesale_minimum_quantity => cast(:wholesaleMinimumQuantity as integer),
+           p_stock => cast(:stock as integer),
+           p_minimum_stock => cast(:minimumStock as integer)
+         )`,
+        {
+          type: QueryTypes.SELECT,
+          transaction,
+          replacements: { ...writeReplacements(params, buyPrice), productId },
+        },
+      );
+    });
+
+    this.logger.log('Product updated', { productId, userId: user.id });
+    return this.findOne(productId, user);
+  }
+
+  /** `set_product_active`: archive (false) or restore (true). */
+  async setActive(
+    productId: string,
+    isActive: boolean,
+    user: AuthUser,
+  ): Promise<ProductResponse> {
+    await this.write(user, (transaction) =>
+      this.sequelize.query(
+        `select public.set_product_active(
+           p_product_id => cast(:productId as uuid),
+           p_is_active => :isActive
+         )`,
+        {
+          type: QueryTypes.SELECT,
+          transaction,
+          replacements: { productId, isActive },
+        },
+      ),
+    );
+
+    this.logger.log(isActive ? 'Product restored' : 'Product archived', {
+      productId,
+      userId: user.id,
+    });
+    return this.findOne(productId, user);
+  }
+
+  /** `delete_product`: only archived products; the images are not removed yet (storage step). */
+  async delete(productId: string, user: AuthUser): Promise<void> {
+    await this.write(user, (transaction) =>
+      this.sequelize.query(
+        'select public.delete_product(p_product_id => cast(:productId as uuid))',
+        { type: QueryTypes.SELECT, transaction, replacements: { productId } },
+      ),
+    );
+    this.logger.log('Product deleted', { productId, userId: user.id });
+  }
+
+  /** Runs a product function as `user` and maps its errors to HTTP. */
+  private async write<T>(
+    user: AuthUser,
+    work: (transaction: Transaction) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await runAsUser(this.sequelize, user.id, work);
+    } catch (error) {
+      rethrowSqlError(error, WRITE_ERRORS);
+    }
+  }
+
+  /** 0 for an unknown product: `update_product` then answers "Barang tidak ditemukan". */
+  private async storedBuyPrice(
+    productId: string,
+    transaction: Transaction,
+  ): Promise<number> {
+    const rows = await this.sequelize.query<{ buy_price: string }>(
+      // Locked now (same row update_product locks next), so a concurrent cost change cannot be
+      // overwritten with the value read here.
+      'select buy_price from public.products where id = :productId for update',
+      { type: QueryTypes.SELECT, transaction, replacements: { productId } },
+    );
+    return rows[0] ? Number(rows[0].buy_price) : 0;
+  }
+}
+
+function writeReplacements(
+  params: ProductCreateRequest,
+  buyPrice: number,
+): Record<string, unknown> {
+  return {
+    name: params.name,
+    imagePath: params.imagePath ?? null,
+    originalImagePath: params.originalImagePath ?? null,
+    rackNumber: params.rackNumber ?? null,
+    buyPrice,
+    sellPrice: params.sellPrice,
+    workshopPrice: params.workshopPrice,
+    wholesalePrice: params.wholesalePrice,
+    wholesaleMinimumQuantity: params.wholesaleMinimumQuantity,
+    stock: params.stock,
+    minimumStock: params.minimumStock,
+  };
 }
 
 function isActive(status: ProductStatus | undefined): boolean {

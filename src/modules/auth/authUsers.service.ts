@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/sequelize';
 import { QueryTypes } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
+import { runAsUser } from '../../common/sqlFunction.js';
 import type { AuthUser } from './auth.contract.js';
 import type { AccessType, PermissionKey } from './permission.constant.js';
 
@@ -103,20 +104,12 @@ export class AuthUsersService {
    * `app.user_id` for this transaction only.
    */
   async ensureProfile(userId: string): Promise<void> {
-    await this.sequelize.transaction(async (transaction) => {
-      await this.sequelize.query(
-        "select set_config('app.user_id', :userId, true)",
-        {
-          type: QueryTypes.SELECT,
-          replacements: { userId },
-          transaction,
-        },
-      );
-      await this.sequelize.query('select 1 from public.ensure_user_profile()', {
+    await runAsUser(this.sequelize, userId, (transaction) =>
+      this.sequelize.query('select 1 from public.ensure_user_profile()', {
         type: QueryTypes.SELECT,
         transaction,
-      });
-    });
+      }),
+    );
   }
 
   /** Every permission key, in catalog order. */
