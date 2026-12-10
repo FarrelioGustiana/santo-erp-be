@@ -1,126 +1,141 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# santo-erp-be
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+The NestJS backend that replaces the Supabase calls of the `santo-erp` app. It runs against a PostgreSQL
+database restored from the shop's Supabase backup.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## First-time setup (step by step)
 
-## Description
+Do these once, in order. Commands are for PowerShell on Windows.
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+### 1. Install the tools
 
-## Project setup
+- **Node.js 22** or newer: check with `node -v`.
+- **PostgreSQL 17**, with its `bin` folder on your PATH so `psql` and `pg_restore` work in a new terminal.
+  The folder is usually `C:\Program Files\PostgreSQL\17\bin`. Remember the `postgres` user's password you
+  chose during install.
+- **Git.**
 
-```bash
-$ npm install
+### 2. Get the code
+
+```powershell
+git clone https://github.com/FarrelioGustiana/santo-erp-be.git
+cd santo-erp-be
+npm install
 ```
 
-## Compile and run the project
+### 3. Get the backup folder from the owner
 
-```bash
-# development
-$ npm run start
+The data is **not** in git. Ask the owner for the `santo-erp-supabase-backup` folder and put it **next to**
+this repo folder, not inside it:
 
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+```
+some-folder/
+  santo-erp-be/                 ← this repo
+  santo-erp-supabase-backup/    ← from the owner (needs full-database.dump and 00-row-counts.txt)
 ```
 
-## Run tests
+It holds the shop's real data and the accounts' password hashes. Keep it private: never commit it, upload it
+or send it on.
 
-```bash
-# unit tests
-$ npm run test
+### 4. Create an empty database and restore the backup
 
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+```powershell
+psql -U postgres -c "create database santo_erp"
 ```
 
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\local-restore\restore-local.ps1
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+The restore asks for the `postgres` password once and takes about a minute. It ends with
+`Done … all N tables match`. If it stops halfway, start over with an empty database (see Problems below).
 
-## Observability
+### 5. Make your `.env`
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-This project is already instrumented. To connect it, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
-
-```bash
-$ npx @nestjs/observe link
+```powershell
+Copy-Item .env.example .env
 ```
 
-It writes the app key and secret into `.env` and makes every `nest start` script (`start`, `start:dev`, `start:debug`) load it. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
+Open `.env` and fill in two values:
 
-Or do it by hand: create an application and an API key at [observe.nestjs.com](https://observe.nestjs.com), and set the pair as `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment the app runs in.
+- `DB_PASS`: your `postgres` password.
+- `JWT_SECRET`: a random secret. Make one with the command below and paste its output.
 
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
+```powershell
+node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
+```
 
-## Resources
+Never commit `.env`; git already ignores it.
 
-Check out a few resources that may come in handy when working with NestJS:
+### 6. Add the backend's own tables
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+```powershell
+npm run db:migrate
+```
 
-## Support
+### 7. Start it
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+```powershell
+npm run start:dev
+```
 
-## Stay in touch
+Open <http://localhost:3000/docs> to see every route and try them.
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+### 8. Sign in
 
-## License
+The restored accounts keep their real passwords, which you don't need. Give one of them a password that
+only works on your computer:
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+```powershell
+npm run db:local-password
+```
+
+That lists the accounts. Pick one, then run this with its email in place of the example:
+
+```powershell
+npm run db:local-password -- someone@example.com
+```
+
+Then sign in with that email and password at `POST /auth/login` in the docs page. Click **Authorize** and
+paste the `accessToken` to call the other routes. The script only works on a local database.
+
+## After every `git pull`
+
+```powershell
+npm install
+```
+
+```powershell
+npm run db:migrate
+```
+
+Then restart `npm run start:dev`. `db:migrate` runs only the new database changes and skips the ones already
+applied, so it's safe to run every time.
+
+## Tests
+
+```powershell
+npm test
+```
+
+```powershell
+npm run test:e2e
+```
+
+The e2e tests use your local database. They make their own throwaway accounts and rows, remove them at the
+end, and refuse to run when `DB_HOST` is not your own computer.
+
+## Problems
+
+| You see | Do this |
+|---|---|
+| `psql is not on PATH` | Add `C:\Program Files\PostgreSQL\17\bin` to PATH, then open a new terminal. |
+| The restore refuses because the database is not empty, or it failed halfway | Start over: `psql -U postgres -c "drop database santo_erp"`, then step 4 again. |
+| The app stops at start with a list of bad variables | Fix those lines in `.env`. `JWT_SECRET` must be long (use the command in step 5). |
+| `password authentication failed` | `DB_PASS` in `.env` is not your `postgres` password. |
+| Sign-in fails | Set the password again with step 8, and check the email is spelled as listed. |
+
+## More
+
+The project notes are in the `docs` folder next to the repos (not in git): `STATUS.md` for where things stand,
+`10-backend-conventions.md` for how the code is laid out.
