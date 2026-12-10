@@ -61,5 +61,18 @@ describe('PermissionPolicy', () => {
     expect(policy.has(employee, PERMISSION.PRODUCTS_VIEW)).toBe(true);
     expect(policy.has(employee, PERMISSION.PRODUCTS_MANAGE)).toBe(false);
     expect(policy.owner(employee)).toBe(false);
+    expect(
+      policy.hasAny(employee, [
+        PERMISSION.SALES_VIEW_HISTORY,
+        PERMISSION.SALES_CREATE,
+      ]),
+    ).toBe(true);
+    expect(
+      policy.hasAny(employee, [
+        PERMISSION.SALES_VIEW_HISTORY,
+        PERMISSION.USERS_MANAGE,
+      ]),
+    ).toBe(false);
+    expect(policy.hasAny(employee, [])).toBe(false);
   });
 });

@@ -36,6 +36,10 @@ export class PermissionPolicy {
     return hasPermission(user, key);
   }
 
+  hasAny(user: AuthUser | null, keys: readonly PermissionKey[]): boolean {
+    return keys.some((key) => hasPermission(user, key));
+  }
+
   owner(user: AuthUser | null): boolean {
     return isOwner(user);
   }
@@ -58,6 +62,16 @@ const documentDenials = () =>
 export function RequirePermission(key: PermissionKey) {
   return applyDecorators(
     Can(PermissionPolicy, 'has', () => [key] as const),
+    ...documentDenials(),
+  );
+}
+
+/** Signed in, and the loadout grants at least one of `keys` (owners always pass). */
+export function RequireAnyPermission(
+  ...keys: [PermissionKey, ...PermissionKey[]]
+) {
+  return applyDecorators(
+    Can(PermissionPolicy, 'hasAny', () => [keys] as const),
     ...documentDenials(),
   );
 }

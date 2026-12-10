@@ -129,7 +129,7 @@ describe('Sales (e2e)', () => {
     hutang = await one<{ id: string; is_active: boolean }>(
       "select id, is_active from public.payment_methods where lower(name) = 'hutang'",
     );
-  });
+  }, 30_000); // four sign-ins and two products
 
   afterAll(async () => {
     try {

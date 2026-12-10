@@ -73,6 +73,8 @@ export async function removeTestUsers(
   await run(`delete from public.receipts where sale_id in (${saleIds})`, {
     ids,
   });
+  // Receipts they made on other sales (otherwise only their created_by is set null).
+  await run('delete from public.receipts where created_by in (:ids)', { ids });
   await run(
     `delete from public.sale_revision_log where sale_id in (${saleIds})`,
     { ids },
