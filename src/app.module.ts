@@ -9,6 +9,7 @@ import { OutputExceptionFilter } from './core/output.filter.js';
 import { OutputInterceptor } from './core/output.interceptor.js';
 import { ValidateInputPipe } from './core/validate.pipe.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { CustomersModule } from './modules/customers/customers.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { ProductsModule } from './modules/products/products.module.js';
 
@@ -33,6 +34,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AuthModule,
     HealthModule,
     ProductsModule,
+    CustomersModule,
   ],
   providers: [
     // Registered as providers (not in main.ts) so tests get them too.

@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   IsIn,
   IsInt,
@@ -65,6 +66,14 @@ export abstract class ProductsApiContract {
     path: ProductFindOneRequest,
     user: AuthUser,
   ): Promise<SimpleResponse>;
+  abstract stockMovements(
+    path: ProductFindOneRequest,
+    params: ProductHistoryRequest,
+  ): Promise<ProductStockMovementPage>;
+  abstract activity(
+    path: ProductFindOneRequest,
+    params: ProductHistoryRequest,
+  ): Promise<ProductActivityPage>;
 }
 
 export class ProductSummaryRequest {
@@ -272,4 +281,78 @@ export class ProductCreateRequest {
 
 /** A full replacement, like `update_product`; `buyPrice` may be left out to keep it. */
 export class ProductUpdateRequest extends ProductCreateRequest {}
+
+/** Paging for a product's history lists (newest first). `search` is not used. */
+export class ProductHistoryRequest {
+  @ApiPropertyOptional({ default: 25, minimum: 1, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  readonly limit?: number;
+
+  @ApiPropertyOptional({ default: 0, minimum: 0, maximum: 1_000_000 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  readonly offset?: number;
+}
+
+export class ProductStockMovementResponse {
+  @ApiProperty({ format: 'uuid' })
+  readonly id: string;
+
+  @ApiProperty({ example: -2, description: 'Positive: stock added; negative: stock removed.' })
+  readonly quantityChange: number;
+
+  @ApiProperty({ enum: ['in', 'out', 'adjustment'] })
+  readonly movementType: string;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: 'sale',
+    description: 'What caused it (sale, purchase, sale_revision, …); null for manual changes.',
+  })
+  readonly referenceType: string | null;
+
+  @ApiProperty({ nullable: true, type: String, format: 'uuid' })
+  readonly referenceId: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  readonly customerName: string | null;
+
+  @ApiProperty({ nullable: true, type: String, example: 'Penyesuaian stok barang' })
+  readonly note: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  readonly createdAt: Date;
+}
+
+export class ProductStockMovementPage extends PaginationResponse {
+  @ApiProperty({ type: [ProductStockMovementResponse] })
+  readonly results: ProductStockMovementResponse[];
+}
+
+export class ProductActivityResponse {
+  @ApiProperty({ format: 'uuid' })
+  readonly id: string;
+
+  @ApiProperty({ enum: ['created', 'updated', 'archived', 'restored'] })
+  readonly action: string;
+
+  @ApiProperty({ nullable: true, type: String, example: 'owner@example.com' })
+  readonly actorEmail: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  readonly createdAt: Date;
+}
+
+export class ProductActivityPage extends PaginationResponse {
+  @ApiProperty({ type: [ProductActivityResponse] })
+  readonly results: ProductActivityResponse[];
+}
 

@@ -20,11 +20,14 @@ import type { AuthUser } from '../auth/auth.contract.js';
 import { PERMISSION } from '../auth/permission.constant.js';
 import { hasPermission } from '../auth/permission.policy.js';
 import type {
+  ProductActivityPage,
   ProductCreateRequest,
   ProductFindAllRequest,
   ProductFindAllResponse,
+  ProductHistoryRequest,
   ProductResponse,
   ProductSort,
+  ProductStockMovementPage,
   ProductStatus,
   ProductSummaryResponse,
   ProductUpdateRequest,
@@ -297,6 +300,98 @@ export class ProductsService {
       ),
     );
     this.logger.log('Product deleted', { productId, userId: user.id });
+  }
+
+  /** Stock changes of a product, newest first (old ProductStockHistoryPage). */
+  async stockMovements(
+    productId: string,
+    params: ProductHistoryRequest,
+  ): Promise<ProductStockMovementPage> {
+    const limit = params.limit ?? DEFAULT_LIMIT;
+    const offset = params.offset ?? 0;
+    const replacements = { productId, limit, offset };
+
+    const [countRows, rows] = await Promise.all([
+      this.sequelize.query<{ count: number }>(
+        'select count(*)::int as count from public.stock_movements where product_id = :productId',
+        { type: QueryTypes.SELECT, replacements },
+      ),
+      this.sequelize.query<{
+        id: string;
+        quantity_change: number;
+        movement_type: string;
+        reference_type: string | null;
+        reference_id: string | null;
+        customer_name: string | null;
+        note: string | null;
+        created_at: Date;
+      }>(
+        `select id, quantity_change, movement_type, reference_type, reference_id,
+                customer_name, note, created_at
+           from public.stock_movements
+          where product_id = :productId
+          order by created_at desc, id desc
+          limit :limit offset :offset`,
+        { type: QueryTypes.SELECT, replacements },
+      ),
+    ]);
+
+    return {
+      ...paginate(countRows[0]?.count ?? 0, limit, offset),
+      results: rows.map((row) => ({
+        id: row.id,
+        quantityChange: row.quantity_change,
+        movementType: row.movement_type,
+        referenceType: row.reference_type,
+        referenceId: row.reference_id,
+        customerName: row.customer_name,
+        note: row.note,
+        createdAt: row.created_at,
+      })),
+    };
+  }
+
+  /**
+   * Who created, changed, archived or restored a product (old `product_activity_log_for_user`,
+   * which the frontend read without the before/after values).
+   */
+  async activity(
+    productId: string,
+    params: ProductHistoryRequest,
+  ): Promise<ProductActivityPage> {
+    const limit = params.limit ?? DEFAULT_LIMIT;
+    const offset = params.offset ?? 0;
+    const replacements = { productId, limit, offset };
+
+    const [countRows, rows] = await Promise.all([
+      this.sequelize.query<{ count: number }>(
+        'select count(*)::int as count from public.product_activity_log where product_id = :productId',
+        { type: QueryTypes.SELECT, replacements },
+      ),
+      this.sequelize.query<{
+        id: string;
+        action: string;
+        actor_email: string | null;
+        created_at: Date;
+      }>(
+        `select id, action, actor_email, created_at
+           from public.product_activity_log
+          where product_id = :productId
+          order by created_at desc, id desc
+          limit :limit offset :offset`,
+        { type: QueryTypes.SELECT, replacements },
+      ),
+    ]);
+
+    return {
+      ...paginate(countRows[0]?.count ?? 0, limit, offset),
+      results: rows.map((row) => ({
+        id: row.id,
+        action: row.action,
+        actorEmail: row.actor_email,
+        createdAt: row.created_at,
+      })),
+    };
   }
 
   /** Runs a product function as `user` and maps its errors to HTTP. */

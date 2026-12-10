@@ -32,12 +32,17 @@ import type { AuthUser } from '../auth/auth.contract.js';
 import { PERMISSION } from '../auth/permission.constant.js';
 import { RequirePermission } from '../auth/permission.policy.js';
 import {
+  ProductActivityPage,
+  ProductActivityResponse,
   ProductCreateRequest,
   ProductFindAllRequest,
   ProductFindAllResponse,
   ProductFindOneRequest,
+  ProductHistoryRequest,
   ProductResponse,
   ProductsApiContract,
+  ProductStockMovementPage,
+  ProductStockMovementResponse,
   ProductSummaryRequest,
   ProductSummaryResponse,
   ProductUpdateRequest,
@@ -178,5 +183,27 @@ export class ProductsController implements ProductsApiContract {
   ): Promise<SimpleResponse> {
     await this.productsService.delete(path.productId, user);
     return { isSuccess: true };
+  }
+
+  @Get(':productId/stock-movements')
+  @RequirePermission(PERMISSION.STOCK_VIEW_HISTORY)
+  @ApiOperation({ summary: 'Stock changes of a product, newest first' })
+  @ApiOkPageEnvelope(ProductStockMovementResponse)
+  stockMovements(
+    @Param() path: ProductFindOneRequest,
+    @Query() params: ProductHistoryRequest,
+  ): Promise<ProductStockMovementPage> {
+    return this.productsService.stockMovements(path.productId, params);
+  }
+
+  @Get(':productId/activity')
+  @RequirePermission(PERMISSION.ACTIVITY_VIEW)
+  @ApiOperation({ summary: 'Who created, changed, archived or restored a product' })
+  @ApiOkPageEnvelope(ProductActivityResponse)
+  activity(
+    @Param() path: ProductFindOneRequest,
+    @Query() params: ProductHistoryRequest,
+  ): Promise<ProductActivityPage> {
+    return this.productsService.activity(path.productId, params);
   }
 }
