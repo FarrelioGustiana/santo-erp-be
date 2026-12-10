@@ -17,6 +17,7 @@ export async function createEmployee(
   app: INestApplication<App>,
   sequelize: Sequelize,
   keys: PermissionKey[],
+  accessType: 'employee' | 'owner' = 'employee',
 ): Promise<TestUser> {
   const userId = randomUUID();
   const email = `e2e-${userId}@example.test`;
@@ -39,8 +40,8 @@ export async function createEmployee(
   );
   await sequelize.query(
     `insert into public.user_profiles (user_id, access_type, loadout_id, email)
-     values (:userId, 'employee', :loadoutId, :email)`,
-    { replacements: { userId, loadoutId: loadout.id, email } },
+     values (:userId, :accessType, :loadoutId, :email)`,
+    { replacements: { userId, accessType, loadoutId: loadout.id, email } },
   );
 
   const response = await request(app.getHttpServer())
@@ -65,6 +66,32 @@ export async function removeTestUsers(
   const loadoutIds = users.map((user) => user.loadoutId);
   const run = (sql: string, replacements: Record<string, unknown>) =>
     sequelize.query(sql, { replacements });
+
+  // Sales they made, with everything that points at them (receipt items cascade with receipts).
+  const saleIds =
+    'select s.id from public.sales s where s.created_by in (:ids)';
+  await run(`delete from public.receipts where sale_id in (${saleIds})`, {
+    ids,
+  });
+  await run(
+    `delete from public.sale_revision_log where sale_id in (${saleIds})`,
+    { ids },
+  );
+  await run(
+    `delete from public.transaction_activity_log
+      where transaction_type = 'sale' and transaction_id in (${saleIds})`,
+    { ids },
+  );
+  await run(
+    `delete from public.stock_movements
+      where reference_type in ('sale', 'sale_revision') and reference_id in (${saleIds})`,
+    { ids },
+  );
+  await run(
+    'delete from public.transaction_requests where created_by in (:ids)',
+    { ids },
+  );
+  await run('delete from public.sales where created_by in (:ids)', { ids });
 
   await run(
     'delete from public.product_activity_log where actor_id in (:ids)',
