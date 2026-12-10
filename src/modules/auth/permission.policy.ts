@@ -1,4 +1,4 @@
-import { applyDecorators } from '@nestjs/common';
+import { applyDecorators, ForbiddenException } from '@nestjs/common';
 import { Can, Policy } from '@nestjs/authorization';
 import {
   ApiBearerAuth,
@@ -7,7 +7,7 @@ import {
 } from '@nestjs/swagger';
 import { ErrorResponse } from '../../common/common.contract.js';
 import type { AuthUser } from './auth.contract.js';
-import type { PermissionKey } from './permission.constant.js';
+import { PERMISSION, type PermissionKey } from './permission.constant.js';
 
 const isOwnerType = (user: AuthUser): boolean =>
   user.accessType === 'owner' || user.accessType === 'superadmin';
@@ -28,6 +28,51 @@ export function hasPermission(
 /** Owner-only features (profit report, sale revision, printer admin) check the account type. */
 export function isOwner(user: AuthUser | null): boolean {
   return !!user && !user.isDisabled && isOwnerType(user);
+}
+
+/** Whoever holds these can manage accounts or loadouts, so only an owner hands them out or takes them away. */
+export const ADMIN_PERMISSIONS: readonly PermissionKey[] = [
+  PERMISSION.USERS_MANAGE,
+  PERMISSION.LOADOUTS_MANAGE,
+];
+
+export const isAdminKey = (key: string): boolean =>
+  ADMIN_PERMISSIONS.includes(key as PermissionKey);
+
+/**
+ * The keys among `keys` that `user` may not grant, take away, or act on someone holding: for an
+ * employee, the admin keys and anything their own loadout lacks; for an owner, none. Stops an
+ * account or loadout admin from raising anyone (themselves included) above their own rights.
+ */
+export function keysBeyondReach(
+  user: AuthUser,
+  keys: readonly string[],
+): string[] {
+  if (isOwner(user)) return [];
+  return keys.filter(
+    (key) =>
+      isAdminKey(key) ||
+      !user.loadoutPermissions.includes(key as PermissionKey),
+  );
+}
+
+/**
+ * 403 unless `user` may grant or take away every key in `keys` (a loadout's changed keys, or the
+ * keys of the loadout an account is moved to).
+ */
+export function assertCanGrant(user: AuthUser, keys: readonly string[]): void {
+  const beyond = keysBeyondReach(user, keys);
+  if (beyond.length === 0) return;
+  throw beyond.some(isAdminKey)
+    ? new ForbiddenException({
+        code: 'admin_rights_owner_only',
+        message:
+          'Hanya pemilik yang dapat memberikan izin kelola pengguna atau loadout',
+      })
+    : new ForbiddenException({
+        code: 'rights_beyond_yours',
+        message: 'Tidak dapat memberikan izin yang tidak Anda miliki',
+      });
 }
 
 @Policy()

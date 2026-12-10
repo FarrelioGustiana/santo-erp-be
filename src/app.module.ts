@@ -11,9 +11,11 @@ import { ValidateInputPipe } from './core/validate.pipe.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { CustomersModule } from './modules/customers/customers.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { LoadoutsModule } from './modules/loadouts/loadouts.module.js';
 import { PaymentMethodsModule } from './modules/paymentMethods/paymentMethods.module.js';
 import { ReceiptsModule } from './modules/receipts/receipts.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
+import { UsersModule } from './modules/users/users.module.js';
 import { ProductsModule } from './modules/products/products.module.js';
 import { ProfitReportModule } from './modules/profitReport/profitReport.module.js';
 import { PurchasesModule } from './modules/purchases/purchases.module.js';
@@ -45,6 +47,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ReceiptsModule,
     PurchasesModule,
     ProfitReportModule,
+    UsersModule,
+    LoadoutsModule,
   ],
   providers: [
     // Registered as providers (not in main.ts) so tests get them too.

@@ -1,8 +1,10 @@
 import type { AuthUser } from './auth.contract.js';
 import { PERMISSION } from './permission.constant.js';
 import {
+  assertCanGrant,
   hasPermission,
   isOwner,
+  keysBeyondReach,
   PermissionPolicy,
 } from './permission.policy.js';
 
@@ -74,5 +76,51 @@ describe('PermissionPolicy', () => {
       ]),
     ).toBe(false);
     expect(policy.hasAny(employee, [])).toBe(false);
+  });
+});
+
+describe('keysBeyondReach / assertCanGrant (who may grant what)', () => {
+  const admin: AuthUser = {
+    ...employee,
+    loadoutPermissions: [
+      PERMISSION.USERS_MANAGE,
+      PERMISSION.LOADOUTS_MANAGE,
+      PERMISSION.PRODUCTS_VIEW,
+    ],
+  };
+
+  it('lets an employee grant only rights they hold, never the admin rights', () => {
+    expect(
+      keysBeyondReach(admin, [
+        PERMISSION.PRODUCTS_VIEW,
+        PERMISSION.SALES_VIEW_REVENUE,
+        PERMISSION.USERS_MANAGE,
+      ]),
+    ).toEqual([PERMISSION.SALES_VIEW_REVENUE, PERMISSION.USERS_MANAGE]);
+    expect(() => assertCanGrant(admin, [PERMISSION.PRODUCTS_VIEW])).not.toThrow();
+  });
+
+  it('names the admin refusal first, then the missing-right one', () => {
+    const codeOf = (keys: string[]) => {
+      try {
+        assertCanGrant(admin, keys);
+        return null;
+      } catch (error) {
+        return (error as { getResponse(): { code: string } }).getResponse().code;
+      }
+    };
+    expect(
+      codeOf([PERMISSION.SALES_VIEW_REVENUE, PERMISSION.LOADOUTS_MANAGE]),
+    ).toBe('admin_rights_owner_only');
+    expect(codeOf([PERMISSION.SALES_VIEW_REVENUE])).toBe('rights_beyond_yours');
+  });
+
+  it('puts no limit on owners and superadmins', () => {
+    for (const accessType of ['owner', 'superadmin'] as const) {
+      const user = { ...employee, accessType, loadoutPermissions: [] };
+      expect(
+        keysBeyondReach(user, [PERMISSION.USERS_MANAGE, PERMISSION.SALES_VIEW_REVENUE]),
+      ).toEqual([]);
+    }
   });
 });
