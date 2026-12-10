@@ -95,6 +95,15 @@ export async function removeTestUsers(
   );
   await run('delete from public.sales where created_by in (:ids)', { ids });
 
+  // Purchases they made (lines cascade; their stock movements carry created_by and go below).
+  await run(
+    `delete from public.transaction_activity_log
+      where transaction_type = 'purchase'
+        and transaction_id in (select p.id from public.purchases p where p.created_by in (:ids))`,
+    { ids },
+  );
+  await run('delete from public.purchases where created_by in (:ids)', { ids });
+
   await run(
     'delete from public.product_activity_log where actor_id in (:ids)',
     { ids },

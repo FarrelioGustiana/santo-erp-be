@@ -15,6 +15,8 @@ import { PaymentMethodsModule } from './modules/paymentMethods/paymentMethods.mo
 import { ReceiptsModule } from './modules/receipts/receipts.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 import { ProductsModule } from './modules/products/products.module.js';
+import { ProfitReportModule } from './modules/profitReport/profitReport.module.js';
+import { PurchasesModule } from './modules/purchases/purchases.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -41,6 +43,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     PaymentMethodsModule,
     SalesModule,
     ReceiptsModule,
+    PurchasesModule,
+    ProfitReportModule,
   ],
   providers: [
     // Registered as providers (not in main.ts) so tests get them too.

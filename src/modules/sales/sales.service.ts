@@ -11,6 +11,7 @@ import { QueryTypes, type Transaction } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
 import { DEFAULT_LIMIT } from '../../common/common.contract.js';
 import { idNumber, jakartaDateTime, toExcelCsv } from '../../common/csv.js';
+import { assertDayRange, jakartaDaysSql } from '../../common/dateRange.js';
 import { escapeLike, paginate, searchTokens } from '../../common/pagination.js';
 import { type SqlErrorRule, writeAsUser } from '../../common/sqlFunction.js';
 import type { AuthUser } from '../auth/auth.contract.js';
@@ -163,28 +164,8 @@ function toItemsJson(items: SaleItemRequest[]): string {
   );
 }
 
-/** Both days are `YYYY-MM-DD` (validated); string order is date order. */
-function assertRange(from: string, to: string, maxDays?: number): void {
-  if (from > to) {
-    throw new UnprocessableEntityException({
-      code: 'validation_error',
-      message: 'Rentang tanggal tidak valid',
-    });
-  }
-  if (maxDays !== undefined) {
-    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
-    if (days > maxDays) {
-      throw new UnprocessableEntityException({
-        code: 'validation_error',
-        message: `Rentang tanggal paling lama ${maxDays} hari`,
-      });
-    }
-  }
-}
-
 /** `[from, to]` as whole Asia/Jakarta days, like the old screens and the analytics function. */
-const IN_RANGE = `s.transaction_at >= (cast(:from as date)::timestamp at time zone 'Asia/Jakarta')
-  and s.transaction_at < ((cast(:to as date) + 1)::timestamp at time zone 'Asia/Jakarta')`;
+const IN_RANGE = jakartaDaysSql('s.transaction_at');
 
 type AnalyticsJson = {
   summary: {
@@ -287,7 +268,7 @@ export class SalesService {
 
   /** Newest first. `search`: every word must appear in the customer, a product or a receipt number. */
   async findAll(params: SaleFindAllRequest): Promise<SaleFindAllResponse> {
-    assertRange(params.from, params.to);
+    assertDayRange(params.from, params.to);
     const limit = params.limit ?? DEFAULT_LIMIT;
     const offset = params.offset ?? 0;
 
@@ -371,7 +352,7 @@ export class SalesService {
 
   /** The old CSV export: oldest first, at most `MAX_EXPORT_DAYS` days. */
   async export(params: SaleDateRangeRequest): Promise<StreamableFile> {
-    assertRange(params.from, params.to, MAX_EXPORT_DAYS);
+    assertDayRange(params.from, params.to, MAX_EXPORT_DAYS);
     const rows = await this.sequelize.query<SaleExportRow>(
       `select s.transaction_at, s.customer_name_snapshot, s.payment_method_name, s.payment_status,
               coalesce((select sum(i.quantity) from public.sale_items i where i.sale_id = s.id), 0)::int
@@ -414,7 +395,7 @@ export class SalesService {
     params: SaleDateRangeRequest,
     user: AuthUser,
   ): Promise<SaleAnalyticsResponse> {
-    assertRange(params.from, params.to);
+    assertDayRange(params.from, params.to);
     const result = await writeAsUser(
       this.sequelize,
       user.id,
