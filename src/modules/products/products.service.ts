@@ -11,11 +11,7 @@ import { QueryTypes, type Transaction } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
 import { DEFAULT_LIMIT } from '../../common/common.contract.js';
 import { escapeLike, paginate, searchTokens } from '../../common/pagination.js';
-import {
-  rethrowSqlError,
-  runAsUser,
-  type SqlErrorRule,
-} from '../../common/sqlFunction.js';
+import { type SqlErrorRule, writeAsUser } from '../../common/sqlFunction.js';
 import type { AuthUser } from '../auth/auth.contract.js';
 import { PERMISSION } from '../auth/permission.constant.js';
 import { hasPermission } from '../auth/permission.policy.js';
@@ -395,15 +391,11 @@ export class ProductsService {
   }
 
   /** Runs a product function as `user` and maps its errors to HTTP. */
-  private async write<T>(
+  private write<T>(
     user: AuthUser,
     work: (transaction: Transaction) => Promise<T>,
   ): Promise<T> {
-    try {
-      return await runAsUser(this.sequelize, user.id, work);
-    } catch (error) {
-      rethrowSqlError(error, WRITE_ERRORS);
-    }
+    return writeAsUser(this.sequelize, user.id, WRITE_ERRORS, work);
   }
 
   /** 0 for an unknown product: `update_product` then answers "Barang tidak ditemukan". */

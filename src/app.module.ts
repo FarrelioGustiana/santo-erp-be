@@ -11,6 +11,7 @@ import { ValidateInputPipe } from './core/validate.pipe.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { CustomersModule } from './modules/customers/customers.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { PaymentMethodsModule } from './modules/paymentMethods/paymentMethods.module.js';
 import { ProductsModule } from './modules/products/products.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -35,6 +36,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     HealthModule,
     ProductsModule,
     CustomersModule,
+    PaymentMethodsModule,
   ],
   providers: [
     // Registered as providers (not in main.ts) so tests get them too.

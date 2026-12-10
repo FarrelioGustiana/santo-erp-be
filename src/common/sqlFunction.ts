@@ -66,3 +66,20 @@ export function rethrowSqlError(error: unknown, rules: SqlErrorRule[]): never {
   }
   throw error;
 }
+
+/**
+ * `runAsUser` + `rethrowSqlError`: the usual shape of a strategy-A write. Runs `work` as the user
+ * and turns the function's known errors into HTTP errors with `rules`.
+ */
+export async function writeAsUser<T>(
+  sequelize: Sequelize,
+  userId: string,
+  rules: SqlErrorRule[],
+  work: (transaction: Transaction) => Promise<T>,
+): Promise<T> {
+  try {
+    return await runAsUser(sequelize, userId, work);
+  } catch (error) {
+    rethrowSqlError(error, rules);
+  }
+}
