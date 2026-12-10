@@ -21,11 +21,13 @@ describe('App (e2e)', () => {
     await app.close();
   });
 
-  it('wraps a success in { code, message, payload }', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect({ code: 'success', message: '', payload: 'Hello World!' });
+  it('wraps a success in { code, message, payload }', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/health')
+      .expect(200);
+
+    expect(response.body).toMatchObject({ code: 'success', message: '' });
+    expect(response.body.payload).toBeDefined();
   });
 
   it('answers an unknown route with the error envelope', async () => {

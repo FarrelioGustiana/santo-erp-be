@@ -1,6 +1,43 @@
 import { applyDecorators, Type } from '@nestjs/common';
 import { ApiExtraModels, ApiOkResponse, getSchemaPath } from '@nestjs/swagger';
-import { BaseResponse } from './common.contract.js';
+import { BaseResponse, PaginationResponse } from './common.contract.js';
+
+/**
+ * Like `ApiOkEnvelope`, for list endpoints: `payload` is `{ count, prev, next, results: model[] }`.
+ */
+export function ApiOkPageEnvelope(
+  model: Type<unknown>,
+  options: { description?: string } = {},
+): MethodDecorator {
+  return applyDecorators(
+    ApiExtraModels(BaseResponse, PaginationResponse, model),
+    ApiOkResponse({
+      description: options.description,
+      schema: {
+        allOf: [
+          { $ref: getSchemaPath(BaseResponse) },
+          {
+            properties: {
+              payload: {
+                allOf: [
+                  { $ref: getSchemaPath(PaginationResponse) },
+                  {
+                    properties: {
+                      results: {
+                        type: 'array',
+                        items: { $ref: getSchemaPath(model) },
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+    }),
+  );
+}
 
 type EnvelopeOptions = { description?: string; isArray?: boolean };
 

@@ -3,8 +3,6 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { createObserveModule } from '@nestjs/observe';
 import { SequelizeModule } from '@nestjs/sequelize';
-import { AppController } from './app.controller.js';
-import { AppService } from './app.service.js';
 import { databaseConfig } from './config/database.config.js';
 import { validateEnv } from './config/env.validation.js';
 import { OutputExceptionFilter } from './core/output.filter.js';
@@ -12,6 +10,7 @@ import { OutputInterceptor } from './core/output.interceptor.js';
 import { ValidateInputPipe } from './core/validate.pipe.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { ProductsModule } from './modules/products/products.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -33,10 +32,9 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     // Before every feature module: its global guards must see each route first.
     AuthModule,
     HealthModule,
+    ProductsModule,
   ],
-  controllers: [AppController],
   providers: [
-    AppService,
     // Registered as providers (not in main.ts) so tests get them too.
     { provide: APP_INTERCEPTOR, useClass: OutputInterceptor },
     { provide: APP_FILTER, useClass: OutputExceptionFilter },
