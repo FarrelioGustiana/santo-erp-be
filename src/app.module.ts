@@ -10,6 +10,7 @@ import { validateEnv } from './config/env.validation.js';
 import { OutputExceptionFilter } from './core/output.filter.js';
 import { OutputInterceptor } from './core/output.interceptor.js';
 import { ValidateInputPipe } from './core/validate.pipe.js';
+import { AuthModule } from './modules/auth/auth.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -29,6 +30,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       inject: [ConfigService],
       useFactory: databaseConfig,
     }),
+    // Before every feature module: its global guards must see each route first.
+    AuthModule,
     HealthModule,
   ],
   controllers: [AppController],

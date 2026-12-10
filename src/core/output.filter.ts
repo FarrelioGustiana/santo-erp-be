@@ -73,10 +73,13 @@ export function toErrorOutput(exception: unknown): {
   return {
     status,
     body: {
+      // `errorCode` is what @nestjs/authentication puts on its 401s (e.g. missing_credentials).
       code:
         typeof detail.code === 'string'
           ? detail.code
-          : errorCodeForStatus(status),
+          : typeof detail.errorCode === 'string'
+            ? detail.errorCode
+            : errorCodeForStatus(status),
       message: toMessage(detail.message, exception.message),
       errors: Array.isArray(detail.errors) ? detail.errors : [],
     },

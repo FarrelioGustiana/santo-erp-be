@@ -1,4 +1,5 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+import { Public } from '@nestjs/authentication';
 import {
   ApiOperation,
   ApiServiceUnavailableResponse,
@@ -11,6 +12,7 @@ import { HealthApiContract, HealthCheckResponse } from './health.contract.js';
 import { HealthService } from './health.service.js';
 
 @ApiTags('Health')
+@Public()
 @Controller('health')
 export class HealthController implements HealthApiContract {
   constructor(private readonly healthService: HealthService) {}

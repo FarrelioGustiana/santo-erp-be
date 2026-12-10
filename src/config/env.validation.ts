@@ -2,7 +2,11 @@ type Rule =
   | { kind: 'string'; required?: boolean }
   | { kind: 'int'; required?: boolean; min: number; max: number }
   | { kind: 'boolean'; required?: boolean }
-  | { kind: 'pattern'; required?: boolean; pattern: RegExp; hint: string };
+  | { kind: 'pattern'; required?: boolean; pattern: RegExp; hint: string }
+  | { kind: 'secret'; required?: boolean; minBytes: number };
+
+/** `@nestjs/authentication` durations: a number and a unit (`15m`, `12h`, `30d`). */
+const DURATION = /^\d+(ms|s|m|h|d|w)$/;
 
 /** Every variable the app reads. Keep in step with `.env.example`. */
 const RULES: Record<string, Rule> = {
@@ -28,6 +32,17 @@ const RULES: Record<string, Rule> = {
     hint: 'a path like /docs',
   },
   CORS_ORIGINS: { kind: 'string' },
+  JWT_SECRET: { kind: 'secret', required: true, minBytes: 32 },
+  JWT_ACCESS_TTL: {
+    kind: 'pattern',
+    pattern: DURATION,
+    hint: 'a duration like 15m',
+  },
+  JWT_REFRESH_TTL: {
+    kind: 'pattern',
+    pattern: DURATION,
+    hint: 'a duration like 30d',
+  },
 };
 
 /**
@@ -76,5 +91,9 @@ function check(raw: unknown, rule: Rule): string | undefined {
     }
     case 'pattern':
       return rule.pattern.test(value) ? undefined : `must be ${rule.hint}`;
+    case 'secret':
+      return Buffer.byteLength(value, 'utf8') >= rule.minBytes
+        ? undefined
+        : `must be at least ${rule.minBytes} bytes (generate one with: openssl rand -base64 48)`;
   }
 }
