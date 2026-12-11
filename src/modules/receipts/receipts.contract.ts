@@ -17,7 +17,14 @@ import {
   PaginationResponse,
 } from '../../common/common.contract.js';
 import type { AuthUser } from '../auth/auth.contract.js';
+import { PERMISSION } from '../auth/permission.constant.js';
 import { RECEIPT_STATUSES, type ReceiptStatus } from './receipts.entity.js';
+
+/** Who may use receipts (old row policy): cashiers and history readers. Printing uses it too. */
+export const CAN_USE_RECEIPTS = [
+  PERMISSION.SALES_CREATE,
+  PERMISSION.SALES_VIEW_HISTORY,
+] as const;
 
 /** numeric(12,2) in the database. */
 const MAX_AMOUNT = 9_999_999_999.99;

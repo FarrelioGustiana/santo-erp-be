@@ -1,13 +1,16 @@
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { applyBodyLimits } from './config/http.config.js';
 import { setupSwagger } from './config/swagger.config.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     instrument: ObserveInstrument,
   });
   const config = app.get(ConfigService);
+  applyBodyLimits(app);
 
   // Browser origins allowed to call the API, comma-separated. Unset = no CORS.
   const origins = (config.get<string>('CORS_ORIGINS') ?? '')

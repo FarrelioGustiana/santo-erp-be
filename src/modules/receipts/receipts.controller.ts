@@ -15,23 +15,17 @@ import {
 } from '../../common/apiEnvelope.decorator.js';
 import { BaseResponse, ErrorResponse } from '../../common/common.contract.js';
 import type { AuthUser } from '../auth/auth.contract.js';
-import { PERMISSION } from '../auth/permission.constant.js';
 import { RequireAnyPermission } from '../auth/permission.policy.js';
 import {
   ReceiptCreateRequest,
   ReceiptFindAllRequest,
   ReceiptFindAllResponse,
   ReceiptFindOneRequest,
+  CAN_USE_RECEIPTS,
   ReceiptResponse,
   ReceiptsApiContract,
 } from './receipts.contract.js';
 import { ReceiptsService } from './receipts.service.js';
-
-/** The old row policy: cashiers (`sales.create`) and history readers (`sales.view_history`). */
-const CAN_USE_RECEIPTS = [
-  PERMISSION.SALES_CREATE,
-  PERMISSION.SALES_VIEW_HISTORY,
-] as const;
 
 @ApiTags('Receipts')
 @Controller('receipts')
