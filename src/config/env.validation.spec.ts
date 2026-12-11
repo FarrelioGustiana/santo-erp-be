@@ -51,4 +51,35 @@ describe('validateEnv', () => {
     expect(attempt).toThrow(/DB_PORT/);
     expect(attempt).not.toThrow(/hunter2/);
   });
+
+  it('accepts all four R2 connection variables together, or none', () => {
+    const r2 = {
+      R2_ACCOUNT_ID: 'a'.repeat(32),
+      R2_ACCESS_KEY_ID: 'key-id',
+      R2_SECRET_ACCESS_KEY: 'key-secret',
+      R2_BUCKET: 'santo-erp-product-images-production',
+      R2_PUBLIC_URL: 'https://images.example.com',
+    };
+    expect(() => validateEnv({ ...valid, ...r2 })).not.toThrow();
+    expect(() => validateEnv({ ...valid, R2_PUBLIC_URL: r2.R2_PUBLIC_URL })).not.toThrow();
+    expect(() => validateEnv({ ...valid, ...r2, R2_SECRET_ACCESS_KEY: '' })).toThrow(
+      /must be set together/,
+    );
+  });
+
+  it('checks the R2 account id, bucket and public URL format without echoing them', () => {
+    expect(() =>
+      validateEnv({
+        ...valid,
+        R2_ACCOUNT_ID: 'not-an-account',
+        R2_ACCESS_KEY_ID: 'key-id',
+        R2_SECRET_ACCESS_KEY: 'key-secret',
+        R2_BUCKET: 'Bad_Bucket',
+        R2_PUBLIC_URL: 'images.example.com',
+      }),
+    ).toThrow(/R2_ACCOUNT_ID[\s\S]*R2_BUCKET[\s\S]*R2_PUBLIC_URL/);
+    expect(() => validateEnv({ ...valid, R2_PUBLIC_URL: 'cdn.shop.test' })).not.toThrow(
+      /shop\.test/,
+    );
+  });
 });

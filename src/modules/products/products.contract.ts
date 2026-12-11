@@ -135,6 +135,16 @@ export class ProductResponse {
   })
   readonly originalImagePath: string | null;
 
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'Public link of the display image; null without a photo or `R2_PUBLIC_URL`.',
+  })
+  readonly imageUrl: string | null;
+
+  @ApiProperty({ nullable: true, type: String, description: 'Public link of the original image.' })
+  readonly originalImageUrl: string | null;
+
   @ApiProperty({ nullable: true, type: String, example: 'A-3' })
   readonly rackNumber: string | null;
 
@@ -214,14 +224,16 @@ export class ProductCreateRequest {
   readonly rackNumber?: string;
 
   @ApiPropertyOptional({
-    description: 'Storage path `<userId>/display/<file>.jpg` from the upload step (not built yet).',
+    description:
+      '`display.path` from POST /products/images/uploads, after the file was uploaded. ' +
+      'On update, send the current path to keep the photo; leave it out to remove it.',
   })
   @IsOptional()
   @IsString()
   @MaxLength(500)
   readonly imagePath?: string;
 
-  @ApiPropertyOptional({ description: 'Storage path of the original image.' })
+  @ApiPropertyOptional({ description: '`original.path` from the same upload; same rules.' })
   @IsOptional()
   @IsString()
   @MaxLength(500)

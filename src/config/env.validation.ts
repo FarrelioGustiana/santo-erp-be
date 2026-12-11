@@ -1,3 +1,5 @@
+import { R2_CONNECTION_KEYS } from './storage.config.js';
+
 type Rule =
   | { kind: 'string'; required?: boolean }
   | { kind: 'int'; required?: boolean; min: number; max: number }
@@ -43,6 +45,24 @@ const RULES: Record<string, Rule> = {
     pattern: DURATION,
     hint: 'a duration like 30d',
   },
+  // Cloudflare R2 (product photos). Optional: without them photo uploads answer 503.
+  R2_ACCOUNT_ID: {
+    kind: 'pattern',
+    pattern: /^[0-9a-f]{32}$/,
+    hint: 'the 32-character account id from the Cloudflare dashboard',
+  },
+  R2_ACCESS_KEY_ID: { kind: 'string' },
+  R2_SECRET_ACCESS_KEY: { kind: 'string' },
+  R2_BUCKET: {
+    kind: 'pattern',
+    pattern: /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/,
+    hint: 'a bucket name (lowercase letters, digits, hyphens)',
+  },
+  R2_PUBLIC_URL: {
+    kind: 'pattern',
+    pattern: /^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/,
+    hint: 'the public base URL of the bucket, like https://images.example.com',
+  },
 };
 
 /**
@@ -58,6 +78,11 @@ export function validateEnv(
     return problem ? [`${key} ${problem}`] : [];
   });
 
+  const r2Set = R2_CONNECTION_KEYS.filter((key) => isSet(config[key]));
+  if (r2Set.length > 0 && r2Set.length < R2_CONNECTION_KEYS.length) {
+    problems.push(`${R2_CONNECTION_KEYS.join(', ')} must be set together`);
+  }
+
   if (problems.length > 0) {
     throw new Error(
       `Invalid environment configuration (see .env.example):\n- ${problems.join('\n- ')}`,
@@ -65,6 +90,10 @@ export function validateEnv(
   }
 
   return config;
+}
+
+function isSet(raw: unknown): boolean {
+  return typeof raw === 'string' && raw.trim() !== '';
 }
 
 function check(raw: unknown, rule: Rule): string | undefined {

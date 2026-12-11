@@ -65,6 +65,9 @@ Open `.env` and fill in two values:
 node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
 ```
 
+Leave the `R2_*` lines empty unless the owner gives you photo-storage keys. Without them everything
+works except uploading product photos (that answers "photo storage is not configured").
+
 Never commit `.env`; git already ignores it.
 
 ### 6. Add the backend's own tables

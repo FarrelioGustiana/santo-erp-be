@@ -15,6 +15,7 @@ import { type SqlErrorRule, writeAsUser } from '../../common/sqlFunction.js';
 import type { AuthUser } from '../auth/auth.contract.js';
 import { PERMISSION } from '../auth/permission.constant.js';
 import { hasPermission } from '../auth/permission.policy.js';
+import { ProductImagesService } from '../productImages/productImages.service.js';
 import type {
   ProductActivityPage,
   ProductCreateRequest,
@@ -106,7 +107,10 @@ const ORDER_BY: Record<ProductSort, string> = {
 export class ProductsService {
   private readonly logger = new Logger(ProductsService.name);
 
-  constructor(@InjectConnection() private readonly sequelize: Sequelize) {}
+  constructor(
+    @InjectConnection() private readonly sequelize: Sequelize,
+    private readonly productImages: ProductImagesService,
+  ) {}
 
   /** The catalog list (old `product_catalog` view + ProductCatalog.jsx filters), one page. */
   async findAll(
@@ -151,7 +155,7 @@ export class ProductsService {
     ]);
 
     const count = countRows[0]?.count ?? 0;
-    return { ...paginate(count, limit, offset), results: rows.map(toProduct) };
+    return { ...paginate(count, limit, offset), results: rows.map((row) => this.present(row)) };
   }
 
   /** Same numbers as SQL `get_inventory_summary(p_is_active)`. */
@@ -185,7 +189,7 @@ export class ProductsService {
         message: 'Product not found',
       });
     }
-    return toProduct(rows[0]);
+    return this.present(rows[0]);
   }
 
   /** `create_product`: also records the opening stock as a stock movement. */
@@ -193,6 +197,13 @@ export class ProductsService {
     params: ProductCreateRequest,
     user: AuthUser,
   ): Promise<ProductResponse> {
+    await this.productImages.assertUploaded(user, 'display', params.imagePath);
+    await this.productImages.assertUploaded(
+      user,
+      'original',
+      params.originalImagePath,
+    );
+
     const productId = await this.write(user, async (transaction) => {
       const rows = await this.sequelize.query<{ id: string }>(
         `select public.create_product(
@@ -230,9 +241,39 @@ export class ProductsService {
     params: ProductUpdateRequest,
     user: AuthUser,
   ): Promise<ProductResponse> {
-    await this.write(user, async (transaction) => {
-      const buyPrice =
-        params.buyPrice ?? (await this.storedBuyPrice(productId, transaction));
+    // R2 is asked before the transaction, so no row lock is held during a network call.
+    const current = await this.storedPhotos(productId);
+    await this.productImages.assertUploaded(
+      user,
+      'display',
+      params.imagePath,
+      current?.image_path,
+    );
+    await this.productImages.assertUploaded(
+      user,
+      'original',
+      params.originalImagePath,
+      current?.original_image_path,
+    );
+
+    const before = await this.write(user, async (transaction) => {
+      const stored = await this.lockProduct(productId, transaction);
+      // Again inside the lock: "kept as it is" must mean the photo really stored now.
+      this.productImages.assertAllowed(
+        user,
+        'display',
+        params.imagePath,
+        stored?.image_path,
+      );
+      this.productImages.assertAllowed(
+        user,
+        'original',
+        params.originalImagePath,
+        stored?.original_image_path,
+      );
+
+      // 0 for an unknown product: `update_product` then answers "Barang tidak ditemukan".
+      const buyPrice = params.buyPrice ?? Number(stored?.buy_price ?? 0);
       await this.sequelize.query(
         `select public.update_product(
            p_product_id => cast(:productId as uuid),
@@ -254,9 +295,15 @@ export class ProductsService {
           replacements: { ...writeReplacements(params, buyPrice), productId },
         },
       );
+      return stored;
     });
 
     this.logger.log('Product updated', { productId, userId: user.id });
+    // After commit: photos the product no longer uses (replaced or removed).
+    await this.productImages.removeUnused([
+      changed(before?.image_path, params.imagePath),
+      changed(before?.original_image_path, params.originalImagePath),
+    ]);
     return this.findOne(productId, user);
   }
 
@@ -287,15 +334,21 @@ export class ProductsService {
     return this.findOne(productId, user);
   }
 
-  /** `delete_product`: only archived products; the images are not removed yet (storage step). */
+  /** `delete_product`: only archived products. Its photos are removed after the commit. */
   async delete(productId: string, user: AuthUser): Promise<void> {
-    await this.write(user, (transaction) =>
-      this.sequelize.query(
+    const before = await this.write(user, async (transaction) => {
+      const stored = await this.lockProduct(productId, transaction);
+      await this.sequelize.query(
         'select public.delete_product(p_product_id => cast(:productId as uuid))',
         { type: QueryTypes.SELECT, transaction, replacements: { productId } },
-      ),
-    );
+      );
+      return stored;
+    });
     this.logger.log('Product deleted', { productId, userId: user.id });
+    await this.productImages.removeUnused([
+      before?.image_path,
+      before?.original_image_path,
+    ]);
   }
 
   /** Stock changes of a product, newest first (old ProductStockHistoryPage). */
@@ -398,19 +451,57 @@ export class ProductsService {
     return writeAsUser(this.sequelize, user.id, WRITE_ERRORS, work);
   }
 
-  /** 0 for an unknown product: `update_product` then answers "Barang tidak ditemukan". */
-  private async storedBuyPrice(
+  /** The photos a product has now, read without a lock (undefined for an unknown product). */
+  private async storedPhotos(
+    productId: string,
+  ): Promise<Omit<StoredProduct, 'buy_price'> | undefined> {
+    const rows = await this.sequelize.query<Omit<StoredProduct, 'buy_price'>>(
+      'select image_path, original_image_path from public.products where id = :productId',
+      { type: QueryTypes.SELECT, replacements: { productId } },
+    );
+    return rows[0];
+  }
+
+  /** Card with the public photo links added. */
+  private present(row: ProductRow): ProductResponse {
+    const product = toProduct(row);
+    return {
+      ...product,
+      imageUrl: this.productImages.imageUrl(product.imagePath),
+      originalImageUrl: this.productImages.imageUrl(product.originalImagePath),
+    };
+  }
+
+  /**
+   * The stored cost and photos, with the row locked (the same row the product function locks
+   * next), so a concurrent change cannot be overwritten with what is read here. Undefined for
+   * an unknown product; the product function then answers "Barang tidak ditemukan".
+   */
+  private async lockProduct(
     productId: string,
     transaction: Transaction,
-  ): Promise<number> {
-    const rows = await this.sequelize.query<{ buy_price: string }>(
-      // Locked now (same row update_product locks next), so a concurrent cost change cannot be
-      // overwritten with the value read here.
-      'select buy_price from public.products where id = :productId for update',
+  ): Promise<StoredProduct | undefined> {
+    const rows = await this.sequelize.query<StoredProduct>(
+      `select buy_price, image_path, original_image_path
+         from public.products where id = :productId for update`,
       { type: QueryTypes.SELECT, transaction, replacements: { productId } },
     );
-    return rows[0] ? Number(rows[0].buy_price) : 0;
+    return rows[0];
   }
+}
+
+type StoredProduct = {
+  buy_price: string;
+  image_path: string | null;
+  original_image_path: string | null;
+};
+
+/** The old path when the update replaced or removed it; undefined when it was kept. */
+function changed(
+  before: string | null | undefined,
+  after: string | undefined,
+): string | null | undefined {
+  return before && before !== (after ?? null) ? before : undefined;
 }
 
 function writeReplacements(
