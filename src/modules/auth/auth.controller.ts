@@ -7,7 +7,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser, Public } from '@nestjs/authentication';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
 import {
   ApiForbiddenResponse,
   ApiOperation,
@@ -47,13 +47,17 @@ export class AuthController implements AuthApiContract {
     type: ErrorResponse,
     description: 'account_disabled',
   })
-  @ApiTooManyRequestsResponse({ type: ErrorResponse })
+  @ApiTooManyRequestsResponse({
+    type: ErrorResponse,
+    description: 'More than 10 tries a minute from one IP, or 20 per 15 minutes for one email (clears after 15 minutes).',
+  })
   login(@Body() params: LoginRequest): Promise<AuthTokenResponse> {
     return this.authService.login(params);
   }
 
   @Public()
   @UseGuards(ThrottlerGuard)
+  @SkipThrottle({ account: true })
   @Post('refresh')
   @HttpCode(200)
   @ApiOperation({ summary: 'Exchange a refresh token for a new token pair' })
@@ -70,6 +74,7 @@ export class AuthController implements AuthApiContract {
 
   @Public()
   @UseGuards(ThrottlerGuard)
+  @SkipThrottle({ account: true })
   @Post('logout')
   @HttpCode(200)
   @ApiOperation({

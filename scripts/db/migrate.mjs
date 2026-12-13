@@ -26,6 +26,20 @@ const client = new pg.Client({
 });
 
 await client.connect();
+
+// The migrations build on the restored Supabase schema. On a fresh, empty database (a new VPS
+// before its data is loaded) stop without writing anything, so the restore can still run.
+const { rows: loaded } = await client.query(
+  "select to_regclass('public.products') is not null and to_regclass('auth.users') is not null as ok",
+);
+if (!loaded[0].ok) {
+  console.error(
+    `Database ${process.env.DB_NAME} has no shop data yet (public.products / auth.users missing). ` +
+      'Load the backup first (deploy/README.md, "Load the data"); no migration was run.',
+  );
+  await client.end();
+  process.exit(1);
+}
 // One runner at a time: a second run waits here, then finds the migrations already applied.
 await client.query('select pg_advisory_lock(20261210)');
 try {

@@ -12,6 +12,11 @@ async function bootstrap() {
   const config = app.get(ConfigService);
   applyBodyLimits(app);
 
+  // Behind Caddy the socket address is the proxy's: trust exactly that many hops, so `req.ip`
+  // (rate limits, logs) is the caller's real address and cannot be forged by an extra header.
+  const proxyHops = Number(config.get<string>('TRUST_PROXY') || 0);
+  if (proxyHops > 0) app.set('trust proxy', proxyHops);
+
   // Browser origins allowed to call the API, comma-separated. Unset = no CORS.
   const origins = (config.get<string>('CORS_ORIGINS') ?? '')
     .split(',')

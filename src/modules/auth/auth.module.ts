@@ -4,6 +4,7 @@ import { AuthenticationModule, type Duration } from '@nestjs/authentication';
 import { AuthorizationModule } from '@nestjs/authorization';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthController } from './auth.controller.js';
+import { AUTH_THROTTLERS } from './auth.throttle.js';
 import { AuthService } from './auth.service.js';
 import { AuthUsersService } from './authUsers.service.js';
 import { CredentialsService } from './credentials.service.js';
@@ -31,8 +32,9 @@ import { SequelizeRefreshTokenStore } from './refreshToken.store.js';
       }),
     }),
     AuthorizationModule.forRoot(),
-    // Sign-in and refresh only (ThrottlerGuard on those routes): 10 tries per minute per IP.
-    ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 10 }] }),
+    // Sign-in, refresh and logout only (ThrottlerGuard on those routes): 10 per minute per IP;
+    // sign-in also 20 per 15 minutes per email (auth.throttle.ts).
+    ThrottlerModule.forRoot({ throttlers: AUTH_THROTTLERS }),
   ],
   controllers: [AuthController],
   providers: [

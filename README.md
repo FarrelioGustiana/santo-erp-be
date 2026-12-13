@@ -142,3 +142,7 @@ end, and refuse to run when `DB_HOST` is not your own computer.
 
 The project notes are in the `docs` folder next to the repos (not in git): `STATUS.md` for where things stand,
 `10-backend-conventions.md` for how the code is laid out.
+
+## Running it on the server
+
+See [deploy/README.md](deploy/README.md): Docker, HTTPS, GitHub Actions deploys, loading the data and backups.

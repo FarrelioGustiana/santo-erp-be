@@ -1,0 +1,22 @@
+# HTTPS for the API. Caddy gets and renews the certificate by itself once API_DOMAIN's DNS
+# record points at this server and ports 80/443 are open.
+{$API_DOMAIN} {
+	encode zstd gzip
+
+	# One line per request on stdout (`docker compose logs caddy`): address, method, path, status.
+	# No request bodies, and the Authorization header is redacted by Caddy.
+	log {
+		output stdout
+		format json
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	# One hop: the app runs with TRUST_PROXY=1 and reads the caller's IP from X-Forwarded-For.
+	reverse_proxy api:3000
+}

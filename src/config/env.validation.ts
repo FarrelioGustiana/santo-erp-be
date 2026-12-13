@@ -34,6 +34,8 @@ const RULES: Record<string, Rule> = {
     hint: 'a path like /docs',
   },
   CORS_ORIGINS: { kind: 'string' },
+  // Proxies in front of the app (Caddy on the VPS = 1). 0 or empty: none, use the socket address.
+  TRUST_PROXY: { kind: 'int', min: 0, max: 5 },
   JWT_SECRET: { kind: 'secret', required: true, minBytes: 32 },
   JWT_ACCESS_TTL: {
     kind: 'pattern',

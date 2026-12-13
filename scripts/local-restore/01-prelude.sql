@@ -7,7 +7,8 @@
 --   3. `auth.uid()` and `auth.role()` (column defaults, policies, functions)
 --   4. extensions: pgcrypto in schema `extensions`, pg_trgm in `public`
 --
--- Local development only. This is not the production baseline.
+-- Used for local development (restore-local.ps1) and for the one-time load on the VPS
+-- (deploy/restore/restore-into-vps.sh, which then hands the objects to the santo_app login).
 
 \set ON_ERROR_STOP on
 

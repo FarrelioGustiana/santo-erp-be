@@ -1,0 +1,133 @@
+# Every push and pull request: lint, type check, unit tests, build.
+# Push to main (or "Run workflow"): also build the Docker image, publish it to GitHub's registry
+# and roll it out on the VPS (deploy/README.md says how to set the secrets).
+# The e2e suite is not run here: it needs the restored shop database (run it locally).
+name: CI and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsc -p tsconfig.build.json --noEmit
+      - run: npm test
+      - run: npm run build
+
+  image:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        name: Image name and tag
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.image }}:latest
+          # Links the package to this repo, so the deploy job's token may pull it.
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Add protection rules (e.g. required reviewer) to this environment in the repo settings if wanted.
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    env:
+      TAG: ${{ needs.image.outputs.tag }}
+      VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SSH key and known host
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' > ~/.ssh/config
+
+      - name: Copy the server files
+        run: |
+          ssh "$VPS" 'mkdir -p ~/santo/restore && mkdir -p -m 700 ~/santo/backups && test -f ~/santo/.env' \
+            || { echo '~/santo/.env is missing on the VPS: do the first-time setup in deploy/README.md'; exit 1; }
+          scp deploy/compose.yaml deploy/Caddyfile deploy/backup.sh "$VPS":santo/
+          scp deploy/restore/restore-into-vps.sh deploy/restore/03-app-role.sql scripts/local-restore/01-prelude.sql \
+            scripts/local-restore/02-row-counts.sql "$VPS":santo/restore/
+
+      - name: Pull the new image and restart
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+        run: |
+          # The token goes over stdin, never on a command line.
+          printf '%s\n' "$GHCR_TOKEN" | ssh "$VPS" "docker login ghcr.io -u '$GH_ACTOR' --password-stdin"
+          # TAG is sha-<12 hex> from the image job. Add the line if .env lacks it, so a deploy never
+          # silently keeps the old version.
+          ssh "$VPS" "cd ~/santo && { grep -q '^API_TAG=' .env || echo 'API_TAG=' >> .env; } \
+            && sed -i 's|^API_TAG=.*|API_TAG=$TAG|' .env \
+            && docker compose pull api && docker compose up -d --remove-orphans; \
+            status=\$?; docker logout ghcr.io >/dev/null; exit \$status"
+
+      - name: Wait until the API is healthy
+        run: |
+          for i in $(seq 1 30); do
+            state=$(ssh "$VPS" "docker inspect -f '{{.State.Health.Status}}' \$(cd ~/santo && docker compose ps -q api)" || true)
+            echo "api: $state"
+            [ "$state" = healthy ] && exit 0
+            sleep 5
+          done
+          ssh "$VPS" 'cd ~/santo && docker compose logs --tail 80 api'
+          exit 1
+
+      - name: Remove old images
+        if: success()
+        run: ssh "$VPS" 'docker image prune -f >/dev/null'

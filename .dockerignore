@@ -1,0 +1,17 @@
+# Only what the image build needs goes to Docker. Never send secrets or local data.
+.env
+.env.*
+!.env.example
+.git
+.github
+.claude
+.agents
+node_modules
+dist
+coverage
+graphify-out
+test
+deploy
+*.log
+*.tsbuildinfo
+*.tmp.mjs
