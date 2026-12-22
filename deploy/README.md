@@ -1,17 +1,17 @@
 # Running the backend on the VPS
 
-What runs on the server, all in Docker (`compose.yaml`):
+What runs on the server:
 
-| Container | What it does |
+| Part | What it does |
 |---|---|
-| `caddy` | The only thing reachable from the internet (ports 80/443). Gets and renews the HTTPS certificate by itself and forwards to the API. |
-| `api` | This backend. On every start it applies pending database migrations, then serves. |
-| `db` | PostgreSQL 17 with the shop data, on a private Docker network (no public port). The API logs in as `santo_app`, which owns the shop tables but is not a database administrator; `santo` (the administrator) is only used for loading data and backups. |
-| `backup` | Dumps the database every 24 hours into `~/santo/backups`, keeps 14 days. |
+| Nginx (installed on the server, not in Docker) | The only thing reachable from the internet (ports 80/443). Serves `https://api.jokey.my.id` and forwards it to the API. Its site file is `deploy/nginx-api.conf`. The certificate comes from Certbot (Let's Encrypt), which renews it by itself. |
+| `api` (Docker) | This backend, on `127.0.0.1:3000` (the server only). On every start it applies pending database migrations, then serves. |
+| `db` (Docker) | PostgreSQL 17 with the shop data, on a private Docker network (no public port). The API logs in as `santo_app`, which owns the shop tables but is not a database administrator; `santo` (the administrator) is only used for loading data and backups. |
+| `backup` (Docker) | Dumps the database every 24 hours into `~/santo/backups`, keeps 14 days. |
 
 How a new version gets there: push to `main` → GitHub Actions runs lint, type check, unit tests and build
 → builds the Docker image and publishes it to GitHub's registry (`ghcr.io`) → logs in to the VPS over SSH,
-copies `compose.yaml`, `Caddyfile`, `backup.sh` and the restore files to `~/santo`, pulls the image and
+copies `compose.yaml`, `backup.sh` and the restore files to `~/santo`, pulls the image and
 restarts → waits until `/health` answers. A pull request only runs the checks.
 
 The frontend stays on Vercel and calls `https://<API_DOMAIN>`.
@@ -39,11 +39,10 @@ sudo usermod -aG docker deploy
 sudo ufw allow OpenSSH
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
-sudo ufw allow 443/udp
 sudo ufw enable
 ```
 
-Nothing else may use ports 80 and 443 on this server (stop any old web server).
+Nginx owns ports 80 and 443 (step 5b). Nothing else may use port 3000 on the server.
 
 ### 3. The settings file
 
@@ -98,6 +97,28 @@ Then delete the private key file from your computer (GitHub keeps it).
 can deploy anything. In **Settings → Environments → production** tick **Required reviewers** and add yourself,
 and in **Settings → Branches** protect `main` (no force pushes). Then every deploy waits for your click.
 
+### 5b. Nginx and HTTPS
+
+As root. If another web server (e.g. Caddy) holds ports 80/443, stop it first: `systemctl disable --now caddy`.
+
+```sh
+apt-get update && apt-get install -y nginx certbot python3-certbot-nginx
+rm -f /etc/nginx/sites-enabled/default
+certbot certonly --nginx -d api.jokey.my.id --deploy-hook "systemctl reload nginx"
+```
+
+Certbot asks for an email (renewal warnings) and to accept Let's Encrypt's terms, then saves the certificate
+under `/etc/letsencrypt/live/api.jokey.my.id/` and renews it automatically. Then install the site:
+
+```sh
+nano /etc/nginx/sites-available/api.jokey.my.id     # paste deploy/nginx-api.conf
+ln -sf /etc/nginx/sites-available/api.jokey.my.id /etc/nginx/sites-enabled/
+nginx -t && systemctl reload nginx
+certbot renew --dry-run
+```
+
+Until the API runs, the address answers `502`; that is expected.
+
 ### 6. First deploy
 
 **Actions → CI and deploy → Run workflow** (or push to `main`). The first run is expected to end red at
@@ -131,7 +152,7 @@ Check:
 
 - `https://<API_DOMAIN>/health` says `ok`.
 - Open `https://<API_DOMAIN>/health` from two different networks (shop Wi-Fi and a phone on mobile data), then
-  `docker compose logs caddy | grep -o '"client_ip":"[^"]*"' | sort | uniq -c` — the two should show different
+  `awk '{print $1}' /var/log/nginx/access.log | sort | uniq -c` — the two should show different
   addresses. If every request shows the same address (e.g. `172.x.x.x`), tell the developer: the sign-in limit
   would then treat everyone as one visitor.
 
@@ -181,8 +202,9 @@ Practise this once on a copy before you need it.
 | `Host key verification failed` | `VPS_KNOWN_HOSTS` is wrong or the server was reinstalled; redo step 4's `ssh-keyscan`. |
 | `docker compose pull` says `denied` | The package is not linked to the repo yet: in GitHub open the package, **Package settings → Manage Actions access**, add this repo with Read. |
 | The API keeps restarting with "no shop data yet" | Do step 7. |
-| Browser shows a certificate error | DNS does not point at the server yet, or port 80/443 is blocked; `docker compose logs caddy` says which. |
+| Browser shows a certificate error | DNS does not point at the server yet, or port 80/443 is blocked; `tail -50 /var/log/nginx/error.log` and `certbot certificates` say which. |
 | The frontend gets CORS errors | `CORS_ORIGINS` must be exactly the frontend's address (scheme, no trailing slash); `docker compose up -d` after the change. |
-| Everyone gets "too many requests" at sign-in | The API must run behind Caddy with `TRUST_PROXY=1` (compose sets it); check nothing else proxies in front. |
+| Everyone gets "too many requests" at sign-in | The API must run behind Nginx with `TRUST_PROXY=1` (compose sets it); check nothing else proxies in front. |
+| `https://api.jokey.my.id` answers `502` | Nginx runs but the API doesn't: `docker compose ps` and `docker compose logs --tail 50 api`. |
 | One person gets "too many requests" at sign-in | More than 20 sign-ins (right or wrong) to that email in 15 minutes; it clears by itself after 15 minutes. |
 | The API restarts with `password authentication failed for user "santo_app"` | `DB_APP_PASS` in `.env` changed after the data load: run step 5 of the restore again with `{ printf "\\set app_pass '%s'\n" "<new password>"; cat restore/03-app-role.sql; } \| docker compose exec -T db psql -U santo -d santo_erp`, or put the old value back. |

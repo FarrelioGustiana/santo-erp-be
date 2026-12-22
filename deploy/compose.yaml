@@ -1,6 +1,7 @@
-# The whole server: Caddy (HTTPS) -> api (this backend) -> db (PostgreSQL 17), plus daily backups.
-# Lives on the VPS in ~/santo next to .env, Caddyfile and backup.sh; the deploy workflow copies
-# these files there. Only Caddy is reachable from outside; the database has no public port.
+# The backend on the VPS: api (this backend) -> db (PostgreSQL 17), plus daily backups.
+# HTTPS is done by Nginx installed on the server itself (not in Docker; see deploy/nginx-api.conf),
+# which forwards to the api on 127.0.0.1:3000. Lives in ~/santo next to .env and backup.sh; the
+# deploy workflow copies these files there. Nothing here is reachable from outside directly.
 name: santo
 
 services:
@@ -38,6 +39,9 @@ services:
       DB_SSL: 'false'
       TRUST_PROXY: '1'
       TZ: Asia/Jakarta
+    # Only the server itself can reach it; the host's Nginx forwards HTTPS traffic here.
+    ports:
+      - '127.0.0.1:3000:3000'
     depends_on:
       db:
         condition: service_healthy
@@ -45,23 +49,6 @@ services:
     tmpfs: [/tmp]
     security_opt: ['no-new-privileges:true']
     cap_drop: [ALL]
-    networks: [backend]
-
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    ports:
-      - '80:80'
-      - '443:443'
-      - '443:443/udp'
-    environment:
-      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
-    depends_on: [api]
-    security_opt: ['no-new-privileges:true']
     networks: [backend]
 
   backup:
@@ -89,8 +76,6 @@ services:
 
 volumes:
   db-data:
-  caddy-data:
-  caddy-config:
 
 networks:
   backend:

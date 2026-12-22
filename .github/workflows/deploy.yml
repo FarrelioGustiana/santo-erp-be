@@ -99,7 +99,7 @@ jobs:
         run: |
           ssh "$VPS" 'mkdir -p ~/santo/restore && mkdir -p -m 700 ~/santo/backups && test -f ~/santo/.env' \
             || { echo '~/santo/.env is missing on the VPS: do the first-time setup in deploy/README.md'; exit 1; }
-          scp deploy/compose.yaml deploy/Caddyfile deploy/backup.sh "$VPS":santo/
+          scp deploy/compose.yaml deploy/backup.sh "$VPS":santo/
           scp deploy/restore/restore-into-vps.sh deploy/restore/03-app-role.sql scripts/local-restore/01-prelude.sql \
             scripts/local-restore/02-row-counts.sql "$VPS":santo/restore/
 
