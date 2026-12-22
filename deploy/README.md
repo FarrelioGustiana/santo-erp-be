@@ -126,6 +126,25 @@ Until the API runs, the address answers `502`; that is expected.
 data is loaded (`docker compose logs api` says "has no shop data yet", or `password authentication failed for user
 "santo_app"`, because that login is created by the data load). The containers and files are in place.
 
+### Taking a backup from Supabase
+
+On your computer (PostgreSQL 17 tools on PATH), in `santo-erp-be`:
+
+```powershell
+npm run db:backup-supabase
+```
+
+It asks for two things: the **Session pooler** connection string (Supabase project → **Connect**; leave
+`[YOUR-PASSWORD]` in it) and the database password (typed hidden; if forgotten, reset it under
+**Project Settings → Database**, which does not affect the app's API keys, but anything else that connects with the
+password needs the new one). It only reads, and writes `full-database.dump` and `00-row-counts.txt` to
+`santo-erp-supabase-backup/backups/<date_time>/`. Both files are secret. Product photos are not included.
+
+A backup made while the shop is still selling is a **rehearsal**: everything sold after it is missing. The one that
+goes live must be made after the shop has stopped using the old app.
+
+To load a newer backup into a server that already has data, first do "Start the database over" below.
+
 ### 7. Load the data
 
 Do this at the moment of switching over, with a **fresh** backup of Supabase, so no sale is lost: stop using
