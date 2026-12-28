@@ -22,6 +22,7 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "db:migrate": "node scripts/db/migrate.mjs",
     "db:backup-supabase": "node scripts/backup/supabase-backup.mjs",
+    "r2:copy-photos": "node --env-file-if-exists=.env scripts/r2/copy-photos.mjs",
     "db:local-password": "node scripts/local-restore/set-local-password.mjs"
   },
   "dependencies": {
